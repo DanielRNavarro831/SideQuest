@@ -28,6 +28,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.dnavarro.sidequest.ui.components.parchmentFieldColors
+import com.dnavarro.sidequest.ui.components.NumberFieldStyle
+import com.dnavarro.sidequest.model.TextRules
+import com.dnavarro.sidequest.model.Limits
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.sp
 import com.dnavarro.sidequest.ui.components.FitText
 import androidx.compose.runtime.LaunchedEffect
@@ -73,13 +81,15 @@ fun SkillDetailScreen(
     skill: Skill,
     stepStatus: StepStatus,
     onBack: () -> Unit,
-    onPlus: () -> Unit,
-    onMinus: () -> Unit,
+    onPlus: (amount: Int) -> Unit,
+    onMinus: (amount: Int) -> Unit,
     onSaveEdit: (SkillDraft) -> Unit,
     onDelete: () -> Unit,
 ) {
     var editing by rememberSaveable(skill.id) { mutableStateOf(false) }
     var confirmDelete by rememberSaveable(skill.id) { mutableStateOf(false) }
+    // How much XP each tap of - / + moves. Starts at 1 every time the skill is opened.
+    var stepText by rememberSaveable(skill.id) { mutableStateOf("1") }
 
     if (editing) {
         SkillEditorScreen(
@@ -152,9 +162,42 @@ fun SkillDetailScreen(
                 color = Parchment.InkFaded,
             )
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                XpButton(R.drawable.ic_remove, "Remove 1 XP", enabled = skill.level > 1 || skill.xp > 0, onClick = onMinus)
-                XpButton(R.drawable.ic_add, "Add 1 XP", enabled = true, onClick = onPlus)
+            val step = stepText.toIntOrNull()?.takeIf { it in 1..Limits.XP_STEP_MAX }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                XpButton(
+                    R.drawable.ic_remove,
+                    "Remove ${step ?: 0} XP",
+                    enabled = step != null && (skill.level > 1 || skill.xp > 0),
+                    onClick = { step?.let(onMinus) },
+                )
+                OutlinedTextField(
+                    value = stepText,
+                    onValueChange = { stepText = TextRules.filterDigits(it) },
+                    singleLine = true,
+                    textStyle = NumberFieldStyle.copy(textAlign = TextAlign.Center, fontSize = 22.sp),
+                    isError = step == null,
+                    label = { Text("XP") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    colors = parchmentFieldColors(),
+                    modifier = Modifier.width(104.dp),
+                )
+                XpButton(
+                    R.drawable.ic_add,
+                    "Add ${step ?: 0} XP",
+                    enabled = step != null,
+                    onClick = { step?.let(onPlus) },
+                )
+            }
+            if (step == null) {
+                Text(
+                    "* Enter an amount from 1 to ${Limits.XP_STEP_MAX}".withPlainDigits(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Parchment.Crimson,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
             Spacer(Modifier.height(28.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

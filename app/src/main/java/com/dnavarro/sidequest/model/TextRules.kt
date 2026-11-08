@@ -12,6 +12,8 @@ object Limits {
     const val THRESHOLD_MAX = 9999
     const val X_MIN = 2
     const val X_MAX = 9999
+    /** Most XP one tap of + or - can add/remove on a skill. */
+    const val XP_STEP_MAX = 9999
     const val NUMBER_DIGITS = 4
 }
 

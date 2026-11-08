@@ -175,8 +175,8 @@ private fun SideQuestRoot(vm: MainViewModel = viewModel()) {
                 skill = openSkill,
                 stepStatus = stepStatus,
                 onBack = { route = ROUTE_HOME },
-                onPlus = { vm.gainXp(openSkill.id) },
-                onMinus = { vm.loseXp(openSkill.id) },
+                onPlus = { vm.gainXp(openSkill.id, it) },
+                onMinus = { vm.loseXp(openSkill.id, it) },
                 onSaveEdit = { vm.editSkill(openSkill.id, it) },
                 onDelete = {
                     vm.deleteSkill(openSkill.id)

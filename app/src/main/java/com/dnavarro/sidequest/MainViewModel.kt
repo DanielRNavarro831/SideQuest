@@ -62,8 +62,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun addSkill(draft: SkillDraft) = repository.update { it.addSkill(UUID.randomUUID().toString(), draft) }
     fun editSkill(id: String, draft: SkillDraft) = repository.update { it.editSkill(id, draft) }
     fun deleteSkill(id: String) = repository.update { it.deleteSkill(id) }
-    fun gainXp(id: String) = updateWithFanfare { it.gainXp(id) }
-    fun loseXp(id: String) = repository.update { it.loseXp(id) }
+    fun gainXp(id: String, amount: Int = 1) = updateWithFanfare { it.gainXp(id, amount) }
+    fun loseXp(id: String, amount: Int = 1) = repository.update { it.loseXp(id, amount) }
 
     fun addQuest(draft: QuestDraft) = repository.update { it.addQuest(UUID.randomUUID().toString(), draft) }
     fun editQuest(id: String, draft: QuestDraft) = repository.update { it.editQuest(id, draft) }

@@ -36,15 +36,18 @@ data class Skill(
         )
     }
 
-    /** Undo one XP. Can drop a level, but never below level 1 with 0 XP. */
-    fun removeXp(): Skill = when {
-        xp > 0 -> copy(xp = xp - 1, lifetimeXp = (lifetimeXp - 1).coerceAtLeast(0))
-        level > 1 -> copy(
-            level = level - 1,
-            xp = xpThreshold - 1,
-            lifetimeXp = (lifetimeXp - 1).coerceAtLeast(0),
+    /** Undo XP. Can drop levels, but never below level 1 with 0 XP. */
+    fun removeXp(amount: Long = 1): Skill {
+        if (amount <= 0) return this
+        val progress = (level - 1).toLong() * xpThreshold + xp
+        val removed = minOf(amount, progress)
+        if (removed == 0L) return this
+        val left = progress - removed
+        return copy(
+            level = (1 + left / xpThreshold).toInt(),
+            xp = (left % xpThreshold).toInt(),
+            lifetimeXp = (lifetimeXp - removed).coerceAtLeast(0),
         )
-        else -> this
     }
 
     /** Level = 1 + lifetimeXp / threshold, remainder becomes the current XP. */

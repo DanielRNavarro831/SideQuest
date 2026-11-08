@@ -90,9 +90,11 @@ data class AppState(
     fun deleteSkill(id: String): AppState =
         copy(skills = skills.filterNot { it.id == id && !it.isStepSkill })
 
-    fun gainXp(id: String): AppState = updateEditable(id) { it.addXp(1) }
+    fun gainXp(id: String, amount: Int = 1): AppState =
+        updateEditable(id) { it.addXp(amount.coerceIn(0, Limits.XP_STEP_MAX).toLong()) }
 
-    fun loseXp(id: String): AppState = updateEditable(id) { it.removeXp() }
+    fun loseXp(id: String, amount: Int = 1): AppState =
+        updateEditable(id) { it.removeXp(amount.coerceIn(0, Limits.XP_STEP_MAX).toLong()) }
 
     /** The step skill can't be edited, deleted or manually adjusted. */
     private inline fun updateEditable(id: String, transform: (Skill) -> Skill): AppState =
