@@ -1,6 +1,7 @@
 package com.dnavarro.sidequest.model
 
 import kotlinx.serialization.Serializable
+import java.time.LocalDate
 import kotlin.random.Random
 
 /**
@@ -16,8 +17,19 @@ data class Quest(
     val xp: Int = QuestDraft.DEFAULT_XP,
     /** Epoch millis when completed, or null while active. */
     val completedAt: Long? = null,
+    /** Optional last day to finish it (ISO yyyy-MM-dd). */
+    val dueDate: String? = null,
+    /** The day [dueDate] was last set, so no reminder is sent on the day it was chosen. */
+    val dueSetOn: String? = null,
+    /** True once the due date passed unfinished. Gives no XP; a new due date brings it back. */
+    val expired: Boolean = false,
 ) {
     val isCompleted: Boolean get() = completedAt != null
+    val isActive: Boolean get() = !isCompleted && !expired
+    val due: LocalDate? get() = dueDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    /** Gets a reminder on its due day, unless that's the day the due date was set. */
+    val wantsReminder: Boolean get() = isActive && dueDate != null && dueSetOn != dueDate
 }
 
 /**
@@ -27,6 +39,7 @@ data class Quest(
 object Renown {
     const val XP_PER_RANK = 100
     const val COMPLETED_KEPT = 10
+    const val EXPIRED_KEPT = 10
 
     fun ranks(renownXp: Long): Long = renownXp.coerceAtLeast(0) / XP_PER_RANK
     fun progress(renownXp: Long): Int = (renownXp.coerceAtLeast(0) % XP_PER_RANK).toInt()
@@ -38,11 +51,12 @@ data class QuestDraft(
     val description: String,
     val icon: SkillIcon,
     val xp: Int,
+    val dueDate: LocalDate? = null,
 ) {
     companion object {
         const val DEFAULT_XP = 50
 
-        fun from(quest: Quest) = QuestDraft(quest.name, quest.description, quest.icon, quest.xp)
+        fun from(quest: Quest) = QuestDraft(quest.name, quest.description, quest.icon, quest.xp, quest.due)
 
         fun newQuest(random: Random = Random.Default) =
             QuestDraft(SillyQuests.names.random(random), "", SkillIcon.SCROLL, DEFAULT_XP)
@@ -71,10 +85,15 @@ object Sorting {
 
     /** Active quests: biggest XP reward first, then A to Z. */
     fun activeQuests(quests: List<Quest>): List<Quest> =
-        quests.filterNot { it.isCompleted }
+        quests.filter { it.isActive }
             .sortedWith(compareByDescending<Quest> { it.xp }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.id })
 
     /** Completed quests: most recently completed first. */
     fun completedQuests(quests: List<Quest>): List<Quest> =
         quests.filter { it.isCompleted }.sortedWith(compareByDescending<Quest> { it.completedAt }.thenBy { it.id })
+
+    /** Expired quests: most recently expired (latest due date) first. */
+    fun expiredQuests(quests: List<Quest>): List<Quest> =
+        quests.filter { it.expired && !it.isCompleted }
+            .sortedWith(compareByDescending<Quest> { it.dueDate }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.id })
 }

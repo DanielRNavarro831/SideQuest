@@ -1,5 +1,7 @@
 package com.dnavarro.sidequest.ui.quest
 
+import androidx.compose.material3.MaterialTheme
+import java.time.LocalDate
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +55,8 @@ fun QuestEditorScreen(
     initial: QuestDraft,
     /** A completed quest's XP is already banked, so it can't be changed. */
     xpLocked: Boolean,
+    /** Editing a quest that ran out: explain how to bring it back. */
+    expired: Boolean = false,
     onSave: (QuestDraft) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -63,6 +67,8 @@ fun QuestEditorScreen(
     var description by rememberSaveable { mutableStateOf(initial.description) }
     var xpText by rememberSaveable { mutableStateOf(initial.xp.toString()) }
     var icon by rememberSaveable { mutableStateOf(initial.icon) }
+    var dueText by rememberSaveable { mutableStateOf(initial.dueDate?.toString()) }
+    val dueDate = dueText?.let { LocalDate.parse(it) }
     var nameError by rememberSaveable { mutableStateOf<String?>(null) }
     var xpError by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -76,7 +82,7 @@ fun QuestEditorScreen(
             null
         }
         if (nameError == null && xpError == null && xp != null) {
-            onSave(QuestDraft(cleanName, TextRules.cleanDescription(description), icon, xp))
+            onSave(QuestDraft(cleanName, TextRules.cleanDescription(description), icon, xp, dueDate))
         }
     }
 
@@ -156,6 +162,21 @@ fun QuestEditorScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                 colors = parchmentFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
+            )
+
+            SectionLabel("Due date (optional)")
+            DueDateField(dueDate) { dueText = it?.toString() }
+            Text(
+                when {
+                    expired && (dueDate == null || dueDate.isBefore(LocalDate.now())) ->
+                        "This quest expired. Pick today or a later day (or remove the due date) to bring it back."
+                    expired -> "Saving brings this quest back."
+                    dueDate != null -> "You'll get a reminder that morning, unless it's due today. If it isn't done by midnight it expires without XP."
+                    else -> "No deadline: the quest stays until you finish it."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (expired) Parchment.Crimson else Parchment.InkFaded,
+                modifier = Modifier.padding(top = 4.dp),
             )
 
             SectionLabel("Icon")

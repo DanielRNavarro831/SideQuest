@@ -1,5 +1,6 @@
 package com.dnavarro.sidequest.ui.home
 
+import com.dnavarro.sidequest.ui.quest.dueLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,8 +99,12 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val shown = HomeTab.entries[pagerState.currentPage]
     val latestOnTab by rememberUpdatedState(onTab)
+    LaunchedEffect(tab) {
+        if (pagerState.currentPage != tab.ordinal) pagerState.animateScrollToPage(tab.ordinal)
+    }
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }.collect { latestOnTab(HomeTab.entries[it]) }
+        // Skip the first report: it is just the starting page, which already matches the tab.
+        snapshotFlow { pagerState.currentPage }.drop(1).collect { latestOnTab(HomeTab.entries[it]) }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -223,6 +229,7 @@ private fun QuestList(
 ) {
     val active = state.activeQuests
     val completed = state.completedQuests
+    val expired = state.expiredQuests
     // A new silly line each time the list empties out, but stable while it stays empty.
     val emptyMessage = rememberSaveable(active.isEmpty()) { SillyQuests.emptyMessages.random() }
     LazyColumn(modifier.fillMaxWidth(), contentPadding = ListPadding) {
@@ -253,6 +260,19 @@ private fun QuestList(
         }
         items(completed, key = { it.id }) { quest ->
             QuestRow(quest, onClick = { onOpenQuest(quest.id) }, onToggle = { onToggleQuest(quest) }, Modifier.animateItem())
+        }
+        if (expired.isNotEmpty()) {
+            item(key = "expired-header") {
+                Text(
+                    "Expired",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Parchment.Crimson,
+                    modifier = Modifier.animateItem().padding(start = 16.dp, top = 12.dp, bottom = 2.dp),
+                )
+            }
+        }
+        items(expired, key = { it.id }) { quest ->
+            QuestRow(quest, onClick = { onOpenQuest(quest.id) }, onToggle = {}, Modifier.animateItem())
         }
     }
 }
@@ -298,6 +318,7 @@ private fun RenownPanel(renownXp: Long) {
 private fun QuestRow(quest: Quest, onClick: () -> Unit, onToggle: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(10.dp)
     val done = quest.isCompleted
+    val faded = !quest.isActive
     // A quest finished a moment ago gets a gold flash and its checkmark stamps in.
     val justDone = remember(quest.completedAt) {
         val at = quest.completedAt
@@ -315,7 +336,7 @@ private fun QuestRow(quest: Quest, onClick: () -> Unit, onToggle: () -> Unit, mo
         modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .alpha(if (done) 0.5f else 1f)
+            .alpha(if (faded) 0.5f else 1f)
             .clip(shape)
             .background(Parchment.PaperShade.copy(alpha = 0.55f))
             .background(Parchment.Gold.copy(alpha = 0.55f * flash.value))
@@ -336,6 +357,9 @@ private fun QuestRow(quest: Quest, onClick: () -> Unit, onToggle: () -> Unit, mo
                 maxLines = 2,
                 minSize = 12.sp,
             )
+            dueLabel(quest)?.let { (label, color) ->
+                Text(label.withPlainDigits(), style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
+            }
             if (quest.description.isNotEmpty()) {
                 Text(
                     quest.description.withPlainDigits(),
@@ -358,6 +382,8 @@ private fun QuestRow(quest: Quest, onClick: () -> Unit, onToggle: () -> Unit, mo
                 scaleY = stamp.value
             },
             checked = done,
+            // An expired quest can't be ticked off; it has to get a new due date first.
+            enabled = !quest.expired,
             onCheckedChange = { onToggle() },
             colors = CheckboxDefaults.colors(
                 checkedColor = Parchment.Wood,

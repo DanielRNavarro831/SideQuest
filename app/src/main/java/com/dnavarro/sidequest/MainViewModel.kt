@@ -71,6 +71,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun completeQuest(id: String) = updateWithFanfare { it.completeQuest(id, System.currentTimeMillis()) }
     fun uncompleteQuest(id: String) = repository.update { it.uncompleteQuest(id) }
 
-    fun onResume() = repository.update { it.rollOverDay(LocalDate.now()) }
+    fun onResume() = repository.update { it.rollOverDay(LocalDate.now()).expireOverdue(LocalDate.now()) }
     fun markPermissionPrompted() = repository.update { it.markPermissionPrompted() }
 }

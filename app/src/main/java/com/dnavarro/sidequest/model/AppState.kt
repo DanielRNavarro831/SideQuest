@@ -23,6 +23,8 @@ data class AppState(
     val quests: List<Quest> = emptyList(),
     /** All XP ever earned from quests. Kept apart from [quests] so pruning old ones loses nothing. */
     val renownXp: Long = 0,
+    /** Day (ISO) the "expires today" reminder was last sent, so it goes out once a day at most. */
+    val questReminderSentOn: String? = null,
 ) {
     val overallLevel: OverallLevel
         get() = OverallLevelCalculator.calculate(skills, profile.levelSettings, Renown.ranks(renownXp))
@@ -30,6 +32,7 @@ data class AppState(
     val sortedSkills: List<Skill> get() = Sorting.skills(skills)
     val activeQuests: List<Quest> get() = Sorting.activeQuests(quests)
     val completedQuests: List<Quest> get() = Sorting.completedQuests(quests)
+    val expiredQuests: List<Quest> get() = Sorting.expiredQuests(quests)
 
     fun quest(id: String): Quest? = quests.firstOrNull { it.id == id }
 
@@ -102,7 +105,12 @@ data class AppState(
 
     // ---- Quests ----
 
-    fun addQuest(id: String, draft: QuestDraft): AppState {
+    /*
+     * Quest changes take [today]: it's recorded with a due date (no reminder on the day one is
+     * chosen) and decides whether a quest is already past due.
+     */
+
+    fun addQuest(id: String, draft: QuestDraft, today: LocalDate = LocalDate.now()): AppState {
         val name = TextRules.cleanName(draft.name, Limits.QUEST_NAME_MAX)
         if (name.isEmpty() || quests.any { it.id == id }) return this
         val quest = Quest(
@@ -111,28 +119,46 @@ data class AppState(
             description = TextRules.cleanDescription(draft.description),
             icon = draft.icon,
             xp = draft.xp.coerceIn(Limits.QUEST_XP_MIN, Limits.QUEST_XP_MAX),
+            dueDate = draft.dueDate?.toString(),
+            dueSetOn = draft.dueDate?.let { today.toString() },
         )
-        return copy(quests = quests + quest)
+        return copy(quests = quests + quest).expireOverdue(today)
     }
 
-    /** A completed quest's XP is locked, since it's already been banked as Renown. */
-    fun editQuest(id: String, draft: QuestDraft): AppState = updateQuest(id) { quest ->
+    /**
+     * A completed quest's XP is locked, since it's already been banked as Renown. Giving an
+     * expired quest a due date of today or later (or removing its due date) brings it back.
+     */
+    fun editQuest(id: String, draft: QuestDraft, today: LocalDate = LocalDate.now()): AppState = updateQuest(id) { quest ->
         val name = TextRules.cleanName(draft.name, Limits.QUEST_NAME_MAX)
         if (name.isEmpty()) return@updateQuest quest
+        val newDue = draft.dueDate?.toString()
+        val dueChanged = newDue != quest.dueDate
+        val revived = quest.expired && dueChanged && (draft.dueDate == null || !draft.dueDate.isBefore(today))
         quest.copy(
             name = name,
             description = TextRules.cleanDescription(draft.description),
             icon = draft.icon,
             xp = if (quest.isCompleted) quest.xp else draft.xp.coerceIn(Limits.QUEST_XP_MIN, Limits.QUEST_XP_MAX),
+            dueDate = newDue,
+            dueSetOn = when {
+                newDue == null -> null
+                dueChanged -> today.toString()
+                else -> quest.dueSetOn
+            },
+            expired = quest.expired && !revived,
         )
-    }
+    }.expireOverdue(today)
 
     /** Deleting never takes back Renown already earned. */
     fun deleteQuest(id: String): AppState = copy(quests = quests.filterNot { it.id == id })
 
-    fun completeQuest(id: String, nowMillis: Long): AppState {
+    fun completeQuest(id: String, nowMillis: Long, today: LocalDate = LocalDate.now()): AppState {
+        // A quest that ran out at midnight can't be finished late, even if the screen wasn't refreshed.
+        val current = expireOverdue(today)
+        if (current != this) return current.completeQuest(id, nowMillis, today)
         val quest = quest(id) ?: return this
-        if (quest.isCompleted) return this
+        if (!quest.isActive) return this
         val done = copy(
             quests = quests.map { if (it.id == id) it.copy(completedAt = nowMillis) else it },
             renownXp = renownXp + quest.xp,
@@ -142,14 +168,38 @@ data class AppState(
         return done.copy(quests = done.quests.filter { !it.isCompleted || it.id in keep })
     }
 
-    fun uncompleteQuest(id: String): AppState {
+    /** Takes the XP back. If its due date has passed meanwhile, it goes straight to expired. */
+    fun uncompleteQuest(id: String, today: LocalDate = LocalDate.now()): AppState {
         val quest = quest(id) ?: return this
         if (!quest.isCompleted) return this
         return copy(
             quests = quests.map { if (it.id == id) it.copy(completedAt = null) else it },
             renownXp = (renownXp - quest.xp).coerceAtLeast(0),
-        )
+        ).expireOverdue(today)
     }
+
+    /** Active quests whose due date is before [today] end without giving XP. */
+    fun expireOverdue(today: LocalDate): AppState {
+        val overdue = quests.filter { q -> q.isActive && q.due?.isBefore(today) == true }.map { it.id }.toSet()
+        if (overdue.isEmpty()) return this
+        val updated = copy(quests = quests.map { if (it.id in overdue) it.copy(expired = true) else it })
+        // Like completed ones, only the most recent expired quests are kept.
+        val keep = updated.expiredQuests.take(Renown.EXPIRED_KEPT).map { it.id }.toSet()
+        return updated.copy(quests = updated.quests.filter { !(it.expired && !it.isCompleted) || it.id in keep })
+    }
+
+    /** Quests the reminder for [day] should mention. */
+    fun questsToRemindOn(day: LocalDate): List<Quest> =
+        Sorting.activeQuests(quests).filter { it.wantsReminder && it.due == day }
+
+    /** The next day from [today] that needs a reminder (today only if not sent yet), or null. */
+    fun nextReminderDay(today: LocalDate): LocalDate? =
+        quests.filter { it.wantsReminder }
+            .mapNotNull { it.due }
+            .filter { !it.isBefore(today) && !(it == today && questReminderSentOn == today.toString()) }
+            .minOrNull()
+
+    fun markQuestReminderSent(day: LocalDate): AppState = copy(questReminderSentOn = day.toString())
 
     private inline fun updateQuest(id: String, transform: (Quest) -> Quest): AppState =
         copy(quests = quests.map { if (it.id == id) transform(it) else it })

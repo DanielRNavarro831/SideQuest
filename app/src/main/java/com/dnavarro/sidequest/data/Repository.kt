@@ -59,6 +59,10 @@ class Repository(private val file: AtomicFile, scope: CoroutineScope) {
         }
     }
 
+    /** Saves right now on the calling thread, for callers that may not live until the next batch. */
+    fun saveNow() = write(_state.value)
+
+    @Synchronized
     private fun write(state: AppState) {
         val out = try {
             file.startWrite()

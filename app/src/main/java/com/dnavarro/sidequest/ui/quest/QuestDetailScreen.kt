@@ -64,6 +64,7 @@ fun QuestDetailScreen(
             heading = "Edit Quest",
             initial = QuestDraft.from(quest),
             xpLocked = quest.isCompleted,
+            expired = quest.expired,
             onSave = {
                 onSaveEdit(it)
                 editing = false
@@ -81,7 +82,7 @@ fun QuestDetailScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         ScreenTopBar("Quest", onBack)
-        val fade = if (quest.isCompleted) 0.5f else 1f
+        val fade = if (quest.isActive) 1f else 0.5f
         ArtImage(quest.icon.art, size = 96.dp, modifier = Modifier.alpha(fade))
         FitText(
             quest.name.withPlainDigits(),
@@ -97,6 +98,9 @@ fun QuestDetailScreen(
         )
         if (quest.isCompleted) {
             Text("Completed", style = MaterialTheme.typography.titleMedium, color = Parchment.XpGreen)
+        }
+        dueLabel(quest)?.let { (label, color) ->
+            Text(label.withPlainDigits(), style = MaterialTheme.typography.titleMedium, color = color)
         }
 
         Spacer(Modifier.height(16.dp))
@@ -128,6 +132,13 @@ fun QuestDetailScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = Parchment.InkFaded,
                 modifier = Modifier.padding(top = 4.dp),
+            )
+        } else if (quest.expired) {
+            Text(
+                "This quest ran out before it was finished, so it gave no XP. Edit it and pick today or a later due date to try again.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Parchment.Crimson,
+                textAlign = TextAlign.Center,
             )
         } else {
             Button(

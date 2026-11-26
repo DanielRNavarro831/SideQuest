@@ -37,6 +37,10 @@
             android:foregroundServiceType="health" />
 
         <receiver
+            android:name=".reminders.QuestReminderReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".steps.BootReceiver"
             android:exported="true">
             <intent-filter>

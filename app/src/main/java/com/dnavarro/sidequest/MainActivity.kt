@@ -1,5 +1,12 @@
 package com.dnavarro.sidequest
 
+import kotlinx.coroutines.delay
+import java.time.LocalDateTime
+import java.time.LocalDate
+import java.time.Duration
+import com.dnavarro.sidequest.reminders.QuestReminders
+import android.os.Build
+import android.Manifest
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -47,14 +54,31 @@ import com.dnavarro.sidequest.ui.skill.StepStatus
 import com.dnavarro.sidequest.ui.theme.SideQuestTheme
 
 class MainActivity : ComponentActivity() {
+    /** Bumped each time a quest reminder is tapped, so the Quests tab opens. */
+    private val openQuestsRequests = mutableIntStateOf(0)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(QuestReminders.EXTRA_OPEN_QUESTS, false) == true) {
+            intent.removeExtra(QuestReminders.EXTRA_OPEN_QUESTS)
+            openQuestsRequests.intValue++
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleIntent(intent)
         setContent {
-            SideQuestTheme { SideQuestRoot() }
+            SideQuestTheme { SideQuestRoot(openQuestsRequests = openQuestsRequests.intValue) }
         }
     }
 }
@@ -67,7 +91,7 @@ private const val QUEST_PREFIX = "quest/"
 private const val ROUTE_SETTINGS = "settings"
 
 @Composable
-private fun SideQuestRoot(vm: MainViewModel = viewModel()) {
+private fun SideQuestRoot(openQuestsRequests: Int = 0, vm: MainViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -115,6 +139,30 @@ private fun SideQuestRoot(vm: MainViewModel = viewModel()) {
         if (route.startsWith(QUEST_PREFIX) && openQuest == null) route = ROUTE_HOME
     }
     var tab by rememberSaveable { mutableStateOf(HomeTab.SKILLS) }
+    LaunchedEffect(openQuestsRequests) {
+        if (openQuestsRequests > 0) {
+            route = ROUTE_HOME
+            tab = HomeTab.QUESTS
+        }
+    }
+
+    // Quests run out at midnight (and Daily Adventure resets), even if the app stays open.
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = LocalDateTime.now()
+            val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay()
+            delay(Duration.between(now, nextMidnight).toMillis() + 1_000)
+            vm.onResume()
+        }
+    }
+
+    // Quest reminders need notifications; ask the first time a due date is set without them.
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val askForReminders: (LocalDate?) -> Unit = { due ->
+        if (due != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !QuestReminders.canPost(context)) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     // ---- Fanfare ----
     val celebrations by vm.celebrations.collectAsStateWithLifecycle()
@@ -140,6 +188,7 @@ private fun SideQuestRoot(vm: MainViewModel = viewModel()) {
                 xpLocked = false,
                 onSave = {
                     vm.addQuest(it)
+                    askForReminders(it.dueDate)
                     if (state.profile.soundOn) sounds.playNewEntry()
                     route = ROUTE_HOME
                 },
@@ -154,7 +203,10 @@ private fun SideQuestRoot(vm: MainViewModel = viewModel()) {
                     route = ROUTE_HOME
                 },
                 onUncomplete = { vm.uncompleteQuest(openQuest.id) },
-                onSaveEdit = { vm.editQuest(openQuest.id, it) },
+                onSaveEdit = {
+                    vm.editQuest(openQuest.id, it)
+                    askForReminders(it.dueDate)
+                },
                 onDelete = {
                     vm.deleteQuest(openQuest.id)
                     route = ROUTE_HOME
